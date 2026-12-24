@@ -28,7 +28,7 @@ from apps.users.utils import (
     send_verification_email_to_user,
 )
 
-from .permissions import IsAllowedToManageUserOrReadOnly
+from .permissions import IsAllowedToManageUserOrReadOnly, team_has_active_leader
 from .serializers import (
     ChangePasswordSerializer,
     PublicUserSerializer,
@@ -95,9 +95,29 @@ class UserViewSet(
             serializer = PublicUserSerializer(instance)
         return Response(serializer.data)
 
+    def validate_function(self, function):
+        """Users below function 4 can't assign a function higher than their own."""
+        requester = self.request.user
+        if (
+            function is not None
+            and requester.function < 4
+            and function > requester.function
+        ):
+            raise serializers.ValidationError(
+                {"function": "You can't assign a function higher than your own."}
+            )
+
     def perform_update(self, serializer):
         data = serializer.validated_data
         user = self.get_object()
+        team = self.request.user.patrol.team
+        if data.get("patrol") and data["patrol"].team != team:
+            raise serializers.ValidationError(
+                {"patrol": "You can only move users within your own team."}
+            )
+        # Without an active leader, function 3 can appoint one
+        if team_has_active_leader(team):
+            self.validate_function(data.get("function"))
         if data.get("email") and data["email"] != user.email:
             user.email_verified = False
             user.save()
@@ -148,6 +168,7 @@ class UserViewSet(
             raise serializers.ValidationError(
                 {"patrol": "You can only create users in your own patrol."}
             )
+        self.validate_function(data.get("function"))
         serializer.save()
 
     @action(detail=False, methods=["get"])

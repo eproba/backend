@@ -3,6 +3,12 @@ from rest_framework import permissions
 from apps.users.models import User
 
 
+def team_has_active_leader(team):
+    return User.objects.filter(
+        patrol__team=team, is_active=True, function__gt=3
+    ).exists()
+
+
 class IsAllowedToManageUserOrReadOnly(permissions.BasePermission):
     def has_object_permission(self, request, view, user):
         if request.method in permissions.SAFE_METHODS:
@@ -18,11 +24,7 @@ class IsAllowedToManageUserOrReadOnly(permissions.BasePermission):
                     request.user.function >= 3
                     and (
                         user.function < 4
-                        or not User.objects.filter(
-                            patrol__team=request.user.patrol.team,
-                            is_active=True,
-                            function__gt=3,
-                        ).exists()
+                        or not team_has_active_leader(request.user.patrol.team)
                     )
                 )
             )
