@@ -262,7 +262,7 @@ EMAIL_USE_TLS = True
 # https://docs.djangoproject.com/en/3.1/topics/i18n/
 LANGUAGE_CODE = "pl"
 
-TIME_ZONE = "CET"
+TIME_ZONE = "Europe/Warsaw"
 
 USE_I18N = True
 
