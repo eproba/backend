@@ -1,11 +1,11 @@
-django==6.0.7
+django==6.0.11
 django-unfold==0.102.0
 django-crispy-forms==2.7
 crispy-bulma==0.12.0
-djangorestframework==3.17.1
+djangorestframework==3.18.3
 whitenoise==6.12.0
 unidecode==1.4.0
-weasyprint==69.0
+weasyprint==70.0
 fcm-django==3.2.0
 gunicorn==26.0.0
 django-oauth-toolkit==3.4.0
