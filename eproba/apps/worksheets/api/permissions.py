@@ -63,11 +63,15 @@ class IsAllowedToReadOrManageTemplateWorksheet(permissions.BasePermission):
         return False
 
 
+def can_access_worksheet_notes(user, worksheet):
+    return (
+        user.function >= 4 or worksheet.supervisor == user
+    ) and user != worksheet.user
+
+
 class IsAllowedToAccessWorksheetNotes(permissions.BasePermission):
     def has_object_permission(self, request, view, worksheet):
-        return (
-            request.user.function >= 4 or worksheet.supervisor == request.user
-        ) and request.user != worksheet.user
+        return can_access_worksheet_notes(request.user, worksheet)
 
 
 class IsAllowedToAccessTaskNotes(permissions.BasePermission):

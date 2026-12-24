@@ -10,6 +10,8 @@ from apps.worksheets.models import (
     Worksheet,
 )
 
+from .permissions import can_access_worksheet_notes
+
 
 class ScopeField(serializers.Field):
     def to_representation(self, obj):
@@ -61,6 +63,7 @@ class TaskSerializer(serializers.ModelSerializer):
             "order",
             "clear_status",
         ]
+        read_only_fields = ["notes"]  # changed through the note endpoint
 
     def to_representation(self, instance):
         """Custom representation to hide notes field based on user permissions."""
@@ -69,7 +72,7 @@ class TaskSerializer(serializers.ModelSerializer):
 
         # Hide notes field if user doesn't have sufficient permissions
         if request and hasattr(request, "user") and request.user.is_authenticated:
-            if request.user.function < 4 and request.user != instance.worksheet.user:
+            if not can_access_worksheet_notes(request.user, instance.worksheet):
                 data.pop("notes", None)
         else:
             data.pop("notes", None)
@@ -158,6 +161,7 @@ class WorksheetSerializer(serializers.ModelSerializer):
             "final_challenge",
             "final_challenge_description",
         ]
+        read_only_fields = ["notes"]  # changed through the note endpoint
 
     def to_representation(self, instance):
         """Custom representation for deleted worksheets and permission-based field access."""
@@ -180,7 +184,7 @@ class WorksheetSerializer(serializers.ModelSerializer):
 
         # Hide notes field if user doesn't have sufficient permissions
         if request and hasattr(request, "user") and request.user.is_authenticated:
-            if request.user.function < 4 and request.user != instance.user:
+            if not can_access_worksheet_notes(request.user, instance):
                 data.pop("notes", None)
         else:
             data.pop("notes", None)
