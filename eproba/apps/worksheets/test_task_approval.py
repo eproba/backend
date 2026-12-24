@@ -1,3 +1,4 @@
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -181,3 +182,68 @@ class TaskApprovalTests(APITestCase):
                 self.assertEqual(response.status_code, status.HTTP_200_OK)
                 task.refresh_from_db()
                 self.assertEqual((task.status, task.approver), (2, user))
+
+    def update_task(self, user, task, **data):
+        self.client.force_authenticate(user)
+        response = self.client.patch(
+            f"/api/worksheets/{task.worksheet_id}/tasks/{task.id}/",
+            data,
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        task.refresh_from_db()
+
+    def test_task_update_records_the_person_who_decided(self):
+        for task_status in (2, 3):
+            for approver in ({}, {"approver": str(self.leader.id)}, {"approver": None}):
+                with self.subTest(status=task_status, data=approver):
+                    _, task = self.create_worksheet(
+                        self.scout, supervisor=self.supervisor
+                    )
+                    started_at = timezone.now()
+                    self.update_task(
+                        self.supervisor,
+                        task,
+                        status=task_status,
+                        approval_date="2026-01-01T12:00:00Z",
+                        **approver,
+                    )
+                    self.assertEqual(task.status, task_status)
+                    self.assertEqual(task.approver, self.supervisor)
+                    self.assertGreaterEqual(task.approval_date, started_at)
+
+    def test_task_update_keeps_the_recorded_decision(self):
+        approval_date = timezone.now()
+        for task_status in (2, 3):
+            with self.subTest(status=task_status):
+                worksheet, task = self.create_worksheet(
+                    self.scout, supervisor=self.supervisor
+                )
+                worksheet.tasks.update(
+                    status=task_status,
+                    approver=self.supervisor,
+                    approval_date=approval_date,
+                )
+                self.update_task(
+                    self.leader,
+                    task,
+                    description="Zmienione",
+                    approver=str(self.patrol_leader.id),
+                    approval_date="2026-01-01T12:00:00Z",
+                )
+                self.assertEqual(
+                    (task.description, task.status), ("Zmienione", task_status)
+                )
+                self.assertEqual(task.approver, self.supervisor)
+                self.assertEqual(task.approval_date, approval_date)
+
+    def test_task_update_can_choose_reviewer_or_clear_status(self):
+        _, task = self.create_worksheet(self.scout)
+
+        self.update_task(
+            self.leader, task, status=1, approver=str(self.patrol_leader.id)
+        )
+        self.assertEqual((task.status, task.approver), (1, self.patrol_leader))
+
+        self.update_task(self.leader, task, clear_status=True)
+        self.assert_not_approved(task)

@@ -437,10 +437,14 @@ class TaskViewSet(viewsets.ModelViewSet):
         return super().get_permissions()
 
     def perform_update(self, serializer):
-        """Override update behavior from old TaskDetails"""
-        if serializer.validated_data.get("status") in [0, 2]:
-            serializer.instance.approval_date = timezone.now()
-            serializer.instance.approver = self.request.user
+        """Record who decided on the task and when, regardless of the sent data"""
+        data = serializer.validated_data
+        if data.get("status") in [0, 2, 3]:
+            data["approver"] = self.request.user
+            data["approval_date"] = timezone.now()
+        elif "status" not in data and serializer.instance.status in [2, 3]:
+            data.pop("approver", None)
+            data.pop("approval_date", None)
         serializer.save()
         serializer.instance.worksheet.save()
         clear_tokens()
