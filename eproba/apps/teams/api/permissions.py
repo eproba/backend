@@ -23,16 +23,16 @@ class IsAllowedToManageTeamOrReadOnly(permissions.BasePermission):
         )
 
 
+def can_manage_patrols(user, team):
+    return user.function >= 3 and user.patrol is not None and user.patrol.team == team
+
+
 class IsAllowedToManagePatrolOrReadOnly(permissions.BasePermission):
     def has_object_permission(self, request, view, patrol):
         if request.method in permissions.SAFE_METHODS:
             return True
 
-        return (
-            request.user.function >= 3
-            and request.user.patrol is not None
-            and request.user.patrol.team == patrol.team
-        )
+        return can_manage_patrols(request.user, patrol.team)
 
 
 class IsAllowedToAccessTeamRequest(permissions.BasePermission):

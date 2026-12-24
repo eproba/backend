@@ -1,4 +1,5 @@
 from django.test import override_settings
+from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -126,3 +127,61 @@ class TeamMemberManagementTests(APITestCase):
 
         response = self.create(self.leader, function=4, email="other@eproba.zhr.pl")
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+
+class SignupPatrolTests(APITestCase):
+    def setUp(self):
+        district = District.objects.create(name="Okręg testowy")
+        self.team, self.other_team = (
+            Team.objects.create(name=name, short_name=name[:4], district=district)
+            for name in ("1 Testowa Drużyna", "2 Testowa Drużyna")
+        )
+        self.patrol = Patrol.objects.create(name="Kadra", team=self.team)
+        self.second_patrol = Patrol.objects.create(name="Pierwszy", team=self.team)
+        self.other_patrol = Patrol.objects.create(name="Kadra", team=self.other_team)
+
+    def create_user(self, patrol):
+        user = User.objects.create(
+            email="member@example.com", first_name="Jan", function=4, patrol=patrol
+        )
+        self.client.force_login(user)
+        return user
+
+    def finish_signup(self, patrol):
+        return self.client.post(
+            f"{reverse('finish_signup')}?patrol={patrol.id}",
+            {
+                "first_name": "Jan",
+                "last_name": "Testowy",
+                "gender": 0,
+                "terms_of_service": "on",
+                "personal_data_processing": "on",
+            },
+        )
+
+    def test_signup_link_resets_function_when_joining_team(self):
+        user = self.create_user(None)
+
+        response = self.client.get(f"{reverse('signup')}?patrol={self.patrol.id}")
+
+        self.assertEqual(response.status_code, status.HTTP_302_FOUND)
+        user.refresh_from_db()
+        self.assertEqual((user.patrol, user.function), (self.patrol, 0))
+
+    def test_finishing_signup_resets_function_when_changing_team(self):
+        user = self.create_user(self.patrol)
+
+        response = self.finish_signup(self.other_patrol)
+
+        self.assertEqual(response.status_code, status.HTTP_302_FOUND)
+        user.refresh_from_db()
+        self.assertEqual((user.patrol, user.function), (self.other_patrol, 0))
+
+    def test_finishing_signup_keeps_function_within_team(self):
+        user = self.create_user(self.patrol)
+
+        response = self.finish_signup(self.second_patrol)
+
+        self.assertEqual(response.status_code, status.HTTP_302_FOUND)
+        user.refresh_from_db()
+        self.assertEqual((user.patrol, user.function), (self.second_patrol, 4))
