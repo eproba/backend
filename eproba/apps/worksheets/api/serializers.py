@@ -76,6 +76,12 @@ class TaskSerializer(serializers.ModelSerializer):
 
         return data
 
+    def create(self, validated_data):
+        """Keep the id sent by the client only if no other task uses it."""
+        if Task.objects.filter(id=validated_data.get("id")).exists():
+            validated_data.pop("id")
+        return super().create(validated_data)
+
     def update(self, instance, validated_data):
         """Update method with clear_status functionality."""
         # Handle clear_status field
@@ -84,6 +90,9 @@ class TaskSerializer(serializers.ModelSerializer):
             validated_data["status"] = 0
             validated_data["approval_date"] = None
             validated_data["approver"] = None
+
+        # The id only identifies the task, it never changes
+        validated_data.pop("id", None)
 
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
