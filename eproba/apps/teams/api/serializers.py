@@ -39,6 +39,15 @@ class TeamSerializer(serializers.ModelSerializer):
             "organization",
         ]
 
+    def get_fields(self):
+        """Verification and organization come from the reviewed team request."""
+        fields = super().get_fields()
+        user = getattr(self.context.get("request"), "user", None)
+        if not getattr(user, "is_staff", False):
+            fields["is_verified"].read_only = True
+            fields["organization"].read_only = True
+        return fields
+
 
 class TeamRequestSerializer(serializers.ModelSerializer):
     # Read-only fields for existing requests
