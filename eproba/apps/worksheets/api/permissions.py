@@ -16,7 +16,7 @@ class IsAllowedToManageWorksheetOrReadOnly(permissions.BasePermission):
                 )
             )
             and request.user.patrol.team == worksheet.user.patrol.team
-        ) or worksheet.supervisor == request.user
+        ) or (worksheet.supervisor == request.user and request.user != worksheet.user)
 
 
 class IsAllowedToManageTaskOrReadOnly(permissions.BasePermission):

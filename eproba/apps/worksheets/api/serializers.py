@@ -78,6 +78,9 @@ class TaskSerializer(serializers.ModelSerializer):
 
     def update(self, instance, validated_data):
         """Update method with clear_status functionality."""
+        # A task always stays in its worksheet
+        validated_data.pop("worksheet", None)
+
         # Handle clear_status field
         clear_status = validated_data.pop("clear_status", False)
         if clear_status:
@@ -194,6 +197,25 @@ class WorksheetSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError("User does not exist")
         return value
 
+    def validate(self, attrs):
+        """Validate that the worksheet owner is not their own supervisor."""
+        if "user" in attrs or "supervisor" in attrs:
+            if "user" in attrs:
+                owner_id = attrs["user"]["id"]
+            elif self.instance:
+                owner_id = self.instance.user_id
+            else:
+                owner_id = self.context["request"].user.id
+
+            supervisor = attrs.get(
+                "supervisor", self.instance.supervisor if self.instance else None
+            )
+            if supervisor and supervisor.id == owner_id:
+                raise serializers.ValidationError(
+                    {"supervisor": "Użytkownik nie może być swoim własnym opiekunem."}
+                )
+        return attrs
+
     def create(self, validated_data):
         # Extract tasks data before creating worksheet
         tasks_data = validated_data.pop("tasks", [])
@@ -218,10 +240,20 @@ class WorksheetSerializer(serializers.ModelSerializer):
 
         return worksheet
 
+    @staticmethod
+    def _without_approval_fields(task_data):
+        """Approval changes only through the task endpoints or clear_status."""
+        return {
+            field: value
+            for field, value in task_data.items()
+            if field not in ("status", "approver", "approval_date")
+        }
+
     def _create_tasks(self, worksheet, tasks_data):
         """Create tasks for a worksheet using TaskSerializer."""
         for task_data in tasks_data:
             if task_data.get("task"):  # Only create if task name exists
+                task_data = self._without_approval_fields(task_data)
                 task_data["worksheet"] = worksheet.id
                 task_serializer = TaskSerializer(data=task_data, context=self.context)
                 task_serializer.is_valid(raise_exception=True)
@@ -261,7 +293,7 @@ class WorksheetSerializer(serializers.ModelSerializer):
         # Track which task IDs are being updated/created
         processed_task_ids = set()
 
-        for task_data in tasks_data:
+        for task_data in map(self._without_approval_fields, tasks_data):
             task_id = task_data.get("id")
 
             if task_id and task_id in existing_tasks:
