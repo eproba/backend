@@ -28,7 +28,7 @@ from apps.users.utils import (
     send_verification_email_to_user,
 )
 
-from .permissions import IsAllowedToManageUserOrReadOnly
+from .permissions import IsAllowedToManageUserOrReadOnly, team_has_active_leader
 from .serializers import (
     ChangePasswordSerializer,
     PublicUserSerializer,
@@ -95,9 +95,33 @@ class UserViewSet(
             serializer = PublicUserSerializer(instance)
         return Response(serializer.data)
 
+    def validate_function(self, function, can_appoint_leader=False):
+        """
+        Users below function 4 can't assign a function higher than their own,
+        or higher than 4 when they can appoint a leader.
+        """
+        requester = self.request.user
+        if function is None or requester.function >= 4:
+            return
+        limit = 4 if can_appoint_leader else requester.function
+        if function > limit:
+            raise serializers.ValidationError(
+                {"function": f"You can't assign a function higher than {limit}."}
+            )
+
     def perform_update(self, serializer):
         data = serializer.validated_data
         user = self.get_object()
+        team = self.request.user.patrol.team
+        if data.get("patrol") and data["patrol"].team != team:
+            raise serializers.ValidationError(
+                {"patrol": "You can only move users within your own team."}
+            )
+        self.validate_function(
+            data.get("function"),
+            # Without an active leader, function 3 can appoint one
+            can_appoint_leader=not team_has_active_leader(team),
+        )
         if data.get("email") and data["email"] != user.email:
             user.email_verified = False
             user.save()
@@ -148,6 +172,7 @@ class UserViewSet(
             raise serializers.ValidationError(
                 {"patrol": "You can only create users in your own patrol."}
             )
+        self.validate_function(data.get("function"))
         serializer.save()
 
     @action(detail=False, methods=["get"])
