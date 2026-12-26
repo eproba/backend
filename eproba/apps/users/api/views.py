@@ -95,16 +95,18 @@ class UserViewSet(
             serializer = PublicUserSerializer(instance)
         return Response(serializer.data)
 
-    def validate_function(self, function):
-        """Users below function 4 can't assign a function higher than their own."""
+    def validate_function(self, function, can_appoint_leader=False):
+        """
+        Users below function 4 can't assign a function higher than their own,
+        or higher than 4 when they can appoint a leader.
+        """
         requester = self.request.user
-        if (
-            function is not None
-            and requester.function < 4
-            and function > requester.function
-        ):
+        if function is None or requester.function >= 4:
+            return
+        limit = 4 if can_appoint_leader else requester.function
+        if function > limit:
             raise serializers.ValidationError(
-                {"function": "You can't assign a function higher than your own."}
+                {"function": f"You can't assign a function higher than {limit}."}
             )
 
     def perform_update(self, serializer):
@@ -115,9 +117,11 @@ class UserViewSet(
             raise serializers.ValidationError(
                 {"patrol": "You can only move users within your own team."}
             )
-        # Without an active leader, function 3 can appoint one
-        if team_has_active_leader(team):
-            self.validate_function(data.get("function"))
+        self.validate_function(
+            data.get("function"),
+            # Without an active leader, function 3 can appoint one
+            can_appoint_leader=not team_has_active_leader(team),
+        )
         if data.get("email") and data["email"] != user.email:
             user.email_verified = False
             user.save()

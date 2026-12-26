@@ -87,6 +87,17 @@ class TeamMemberManagementTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(self.assistant.function, 4)
 
+    def test_assistant_cannot_assign_function_above_leader(self):
+        self.leader.is_active = False
+        self.leader.save()
+
+        for user, function in ((self.assistant, 3), (self.scout, 0)):
+            with self.subTest(user=user.first_name):
+                response = self.update(self.assistant, user, function=5)
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertIn("function", response.data)
+                self.assertEqual(user.function, function)
+
     def test_leader_can_assign_any_function(self):
         for function in (4, 5):
             with self.subTest(function=function):
