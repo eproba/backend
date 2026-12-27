@@ -55,10 +55,13 @@ def set_team_request_status(
     locked_request.team.is_verified = is_approved
     locked_request.team.save(update_fields=["is_verified"])
 
-    locked_request.created_by.function = (
-        locked_request.function_level if is_approved else 0
-    )
-    locked_request.created_by.save(update_fields=["function"])
+    created_by = locked_request.created_by
+    if not is_approved:
+        created_by.function = 0
+    elif created_by.patrol and created_by.patrol.team_id == locked_request.team_id:
+        # The requested function applies only to the team from the request
+        created_by.function = locked_request.function_level
+    created_by.save(update_fields=["function"])
 
     return locked_request
 

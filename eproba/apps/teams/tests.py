@@ -183,3 +183,102 @@ class TeamRequestApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["id"], str(team_request.id))
         self.assertEqual(response.data["approval_outcome"], "can_auto_approve")
+
+    def test_approval_does_not_change_function_in_another_team(self):
+        applicant = self.create_user("applicant@example.com", email_verified=True)
+        admin = self.create_user("admin@example.com", is_superuser=True)
+        team_request = self.create_existing_request(applicant)
+        self.create_existing_request(applicant)  # moves the applicant
+        self.client.force_authenticate(admin)
+
+        response = self.client.post(
+            f"/api/team-requests/{team_request.id}/approve/",
+            {"send_email": False},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["status"], "approved")
+        applicant.refresh_from_db()
+        self.assertEqual(applicant.function, 0)
+
+
+class PatrolApiTests(APITestCase):
+    def setUp(self):
+        self.district = District.objects.create(name="Okręg testowy")
+        self.patrol = self.create_patrol("1 Testowa Drużyna")
+        self.other_patrol = self.create_patrol("2 Testowa Drużyna")
+        self.leader = self.create_user("leader", 4)
+        self.assistant = self.create_user("assistant", 3)
+        self.patrol_leader = self.create_user("patrol-leader", 2)
+
+    def create_patrol(self, team_name):
+        team = Team.objects.create(
+            name=team_name, short_name=team_name[:4], district=self.district
+        )
+        return Patrol.objects.create(name="Kadra", team=team)
+
+    def create_user(self, name, function, **kwargs):
+        return User.objects.create(
+            email=f"{name}@example.com",
+            first_name=name,
+            function=function,
+            **{"patrol": self.patrol, **kwargs},
+        )
+
+    def create(self, requester, team):
+        self.client.force_authenticate(requester)
+        return self.client.post(
+            "/api/patrols/", {"name": "Nowy", "team": str(team.id)}, format="json"
+        )
+
+    def test_assistant_and_leader_can_create_patrols_in_own_team(self):
+        for user in (self.assistant, self.leader):
+            with self.subTest(user=user.first_name):
+                response = self.create(user, self.patrol.team)
+                self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+                self.assertEqual(response.data["team"], self.patrol.team.id)
+
+    def test_creating_patrol_requires_function_in_the_same_team(self):
+        without_patrol = self.create_user("without-patrol", 4, patrol=None)
+        staff = self.create_user("staff", 0, is_staff=True)
+        for user, team in (
+            (self.patrol_leader, self.patrol.team),
+            (without_patrol, self.patrol.team),
+            (staff, self.patrol.team),
+            (self.assistant, self.other_patrol.team),
+            (self.leader, self.other_patrol.team),
+        ):
+            with self.subTest(user=user.first_name, team=team.name):
+                response = self.create(user, team)
+                self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(Patrol.objects.count(), 2)
+
+    def test_patrol_stays_in_its_team(self):
+        for user in (self.assistant, self.leader):
+            with self.subTest(user=user.first_name):
+                self.client.force_authenticate(user)
+                response = self.client.patch(
+                    f"/api/patrols/{self.patrol.id}/",
+                    {"team": str(self.other_patrol.team.id)},
+                    format="json",
+                )
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertIn("team", response.data)
+        team = self.patrol.team
+        self.patrol.refresh_from_db()
+        self.assertEqual(self.patrol.team, team)
+
+    def test_patrol_can_be_renamed(self):
+        self.client.force_authenticate(self.assistant)
+        for method, data in (
+            (self.client.patch, {"name": "Pierwszy"}),
+            (self.client.put, {"name": "Drugi", "team": str(self.patrol.team.id)}),
+        ):
+            with self.subTest(name=data["name"]):
+                response = method(
+                    f"/api/patrols/{self.patrol.id}/", data, format="json"
+                )
+                self.assertEqual(response.status_code, status.HTTP_200_OK)
+                self.patrol.refresh_from_db()
+                self.assertEqual(self.patrol.name, data["name"])

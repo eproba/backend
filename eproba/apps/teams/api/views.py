@@ -6,7 +6,11 @@ from django.db.models import Count, Max, OuterRef, Q, Subquery
 from django.utils import timezone
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import APIException, ValidationError
+from rest_framework.exceptions import (
+    APIException,
+    PermissionDenied,
+    ValidationError,
+)
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -39,6 +43,7 @@ from apps.worksheets.models import Task, Worksheet
 from .permissions import (
     IsAllowedToManagePatrolOrReadOnly,
     IsAllowedToManageTeamOrReadOnly,
+    can_manage_patrols,
 )
 from .serializers import (
     DistrictSerializer,
@@ -112,6 +117,17 @@ class PatrolViewSet(viewsets.ModelViewSet):
         TokenHasRequiredScope,
     ]
     required_scopes = ["teams"]
+
+    def perform_create(self, serializer):
+        if not can_manage_patrols(self.request.user, serializer.validated_data["team"]):
+            raise PermissionDenied("You can only create patrols in your own team.")
+        serializer.save()
+
+    def perform_update(self, serializer):
+        team = serializer.instance.team
+        if serializer.validated_data.get("team", team) != team:
+            raise ValidationError({"team": "A patrol can't be moved to another team."})
+        serializer.save()
 
     def perform_destroy(self, instance):
         # Prevent deletion if patrol has active users

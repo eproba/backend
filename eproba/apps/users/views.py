@@ -19,13 +19,20 @@ from apps.users.models import User
 from apps.users.utils import send_verification_email_to_user
 
 
+def join_patrol(user, patrol):
+    """Assign the patrol; the function does not carry over to another team."""
+    if user.patrol is None or user.patrol.team != patrol.team:
+        user.function = 0
+    user.patrol = patrol
+    user.save()
+
+
 def signup(request):
     query_params = request.GET.dict()
     if request.user.is_authenticated:
         if not request.user.patrol and query_params.get("patrol"):
-            request.user.patrol = Patrol.objects.get(id=query_params.get("patrol"))
+            join_patrol(request.user, Patrol.objects.get(id=query_params.get("patrol")))
             query_params.pop("patrol", None)
-            request.user.save()
         if request.GET.get("finish_signup") == "true":
             next_url = query_params.get("next", reverse("root"))
             query_params["next"] = next_url
@@ -44,8 +51,7 @@ def signup(request):
             if patrol_id:
                 patrol = Patrol.objects.get(id=patrol_id)
                 if patrol:
-                    user.patrol = patrol
-                    user.save()
+                    join_patrol(user, patrol)
             send_email_thread = threading.Thread(
                 target=send_verification_email_to_user, args=(user,), daemon=True
             )
@@ -166,8 +172,7 @@ def finish_signup(request):
             if patrol_id:
                 patrol = Patrol.objects.get(id=patrol_id)
                 if patrol:
-                    user.patrol = patrol
-                    user.save()
+                    join_patrol(user, patrol)
             return redirect(request.GET.get("next", reverse("root")))
         else:
             messages.add_message(request, messages.ERROR, "Wystąpił błąd.")
