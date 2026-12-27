@@ -98,12 +98,34 @@ class TeamMemberManagementTests(APITestCase):
                 self.assertIn("function", response.data)
                 self.assertEqual(user.function, function)
 
-    def test_leader_can_assign_any_function(self):
-        for function in (4, 5):
-            with self.subTest(function=function):
-                response = self.update(self.leader, self.scout, function=function)
-                self.assertEqual(response.status_code, status.HTTP_200_OK)
-                self.assertEqual(self.scout.function, function)
+    def test_leader_can_assign_functions_up_to_own(self):
+        response = self.update(self.leader, self.scout, function=4)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(self.scout.function, 4)
+
+        for user in (self.leader, self.assistant):
+            with self.subTest(user=user.first_name):
+                function = user.function
+                response = self.update(self.leader, user, function=5)
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertIn("function", response.data)
+                self.assertEqual(user.function, function)
+
+    def test_leader_can_edit_member_with_higher_function(self):
+        member = self.create_user("member", 5)
+
+        response = self.update(self.leader, member, function=5, nickname="Nowy")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual((member.nickname, member.function), ("Nowy", 5))
+
+    def test_highest_function_can_be_assigned_by_the_same_function(self):
+        requester = self.create_user("requester", 5)
+
+        response = self.update(requester, self.scout, function=5)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(self.scout.function, 5)
 
     def test_member_cannot_be_moved_to_another_team(self):
         for user in (self.leader, self.scout):
@@ -128,6 +150,12 @@ class TeamMemberManagementTests(APITestCase):
 
     def test_assistant_cannot_create_user_above_own_function(self):
         response = self.create(self.assistant, function=4)
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(User.objects.filter(email="new@eproba.zhr.pl").exists())
+
+    def test_leader_cannot_create_user_above_own_function(self):
+        response = self.create(self.leader, function=5)
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertFalse(User.objects.filter(email="new@eproba.zhr.pl").exists())
